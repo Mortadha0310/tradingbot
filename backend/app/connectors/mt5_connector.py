@@ -150,7 +150,7 @@ class MT5Connector(BrokerConnector):
 
     def available_symbols(self) -> list[str]:
         syms = self._call(self.mt5.symbols_get) or []
-        return [s.name for s in syms if getattr(s, "visible", True)]
+        return [s.name for s in syms]
 
     def symbol_spec(self, symbol: str) -> SymbolSpec | None:
         if not self._ensure_selected(symbol):

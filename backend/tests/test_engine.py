@@ -197,3 +197,22 @@ def test_snapshot_shape(broker, repo, clock):
     for key in ("status", "account", "risk", "today", "positions", "analysis", "pending", "engine"):
         assert key in snap
     assert snap["account"]["is_demo"] is True
+
+
+def test_find_broker_symbol_variants():
+    from app.trading.engine import find_broker_symbol
+    assert find_broker_symbol("XAUUSD", ["EURUSDm", "XAUUSDm", "XAUUSDm.pro"]) == "XAUUSDm"
+    assert find_broker_symbol("eurusd", ["EURUSD.pro"]) == "EURUSD.pro"
+    assert find_broker_symbol("XAUUSD", ["GOLD", "SILVER"]) == "GOLD"
+    assert find_broker_symbol("EURUSD", ["EURUSD"]) == "EURUSD"
+    assert find_broker_symbol("XAUUSD", ["EURUSD"]) is None
+
+
+def test_engine_maps_suffixed_symbols(repo, clock):
+    from app.connectors.simulated import DEFAULT_SYMBOLS
+    from dataclasses import replace
+    syms = {f"{k}m": replace(v, name=f"{k}m") for k, v in DEFAULT_SYMBOLS.items()}
+    b = SimulatedBroker(symbols=syms, seed=2, clock=clock, history_minutes=300)
+    e = TradingEngine(b, repo, AppConfig(autostart_engine=False), clock=clock)
+    e.cycle()
+    assert e.settings.trading.symbols == ["EURUSDm", "XAUUSDm"]

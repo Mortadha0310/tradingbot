@@ -37,6 +37,23 @@ log = logging.getLogger(__name__)
 LIVE_CONFIRMATION_PHRASE = "ENABLE LIVE TRADING"
 
 
+SYMBOL_ALIASES = {"XAUUSD": ["GOLD"], "XAGUSD": ["SILVER"], "BTCUSD": ["BITCOIN", "BTCUSDT"],
+                  "US30": ["DJ30", "DOW30", "WS30"], "NAS100": ["USTEC", "NDX100"]}
+
+
+def find_broker_symbol(name: str, available: list[str]) -> str | None:
+    """Find the broker's name for a symbol: exact (case-insensitive), then suffix/prefix variants
+    such as XAUUSDm, XAUUSD.pro, XAUUSD#, #XAUUSD, then known aliases (GOLD...)."""
+    name = name.upper()
+    upper = {s.upper(): s for s in available}
+    if name in upper:
+        return upper[name]
+    candidates = [s for u, s in upper.items() if u.startswith(name) or u.endswith(name)]
+    for alias in SYMBOL_ALIASES.get(name, []):
+        candidates += [s for u, s in upper.items() if u == alias or u.startswith(alias)]
+    return min(candidates, key=len) if candidates else None
+
+
 class BotStatus(str, Enum):
     STOPPED = "STOPPED"   # no new trades, no automatic management (broker SL/TP stay active)
     RUNNING = "RUNNING"   # full cycle
@@ -175,10 +192,34 @@ class TradingEngine:
         acc = self.c.account()
         self.log.info("connection", f"Connected to {self.c.name} ({acc.server if acc else '?'}), "
                                     f"account {acc.login if acc else '?'} {'DEMO' if acc and acc.is_demo else 'REAL'}")
-        for sym in self.settings.trading.symbols:
-            if self.data.spec(sym, max_age_s=0) is None:
-                self.log.warning("connection", f"Symbol {sym} not available on this broker")
+        self._resolve_symbols()
         self._reconcile_pending()
+
+    def _resolve_symbols(self) -> None:
+        """Map configured names to the broker's names (e.g. XAUUSD -> XAUUSDm / XAUUSD.pro / GOLD)."""
+        try:
+            available = self.c.available_symbols()
+        except Exception:  # noqa: BLE001
+            available = []
+        resolved, changed = [], False
+        for sym in self.settings.trading.symbols:
+            if self.data.spec(sym, max_age_s=0) is not None:
+                resolved.append(sym)
+                continue
+            match = find_broker_symbol(sym, available)
+            if match and self.data.spec(match, max_age_s=0) is not None:
+                self.log.warning("connection", f"Symbol {sym} is called {match} on this broker - using {match}")
+                resolved.append(match)
+                changed = True
+            else:
+                hint = ", ".join(sorted(s for s in available if sym[:3] in s.upper())[:8])
+                self.log.warning("connection", f"Symbol {sym} not available on this broker"
+                                               + (f" (similar: {hint})" if hint else ""))
+                resolved.append(sym)
+        if changed:
+            s = self.settings.model_copy(deep=True)
+            s.trading.symbols = list(dict.fromkeys(resolved))
+            self._apply_settings(s)
 
     def _reconcile_pending(self) -> None:
         """Resolve trades left PENDING by a crash/disconnect during order submission."""
