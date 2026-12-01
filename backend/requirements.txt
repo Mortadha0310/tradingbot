@@ -1,0 +1,10 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.7
+pydantic-settings>=2.3
+SQLAlchemy>=2.0
+pandas>=2.2
+numpy>=1.26
+# MetaTrader 5 bridge - Windows only (the built-in simulator works everywhere)
+MetaTrader5>=5.0.45; sys_platform == "win32"
+# PostgreSQL support (optional): set SCALPBOT_DATABASE_URL=postgresql+psycopg://user:pass@host/db
