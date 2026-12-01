@@ -38,7 +38,7 @@ def test_live_mode_blocked_by_default(client):
 def test_settings_roundtrip_and_validation(client):
     s = client.get("/api/settings").json()["settings"]
     s["exits"]["quick_profit_min_net"] = 0.35
-    s["trading"]["symbols"] = ["eurusd", "GBPUSD"]
+    s["trading"]["symbols"] = [" EURUSD ", "GBPUSD", "gbpusd"]
     out = client.put("/api/settings", json=s).json()["settings"]
     assert out["exits"]["quick_profit_min_net"] == 0.35 and out["trading"]["symbols"] == ["EURUSD", "GBPUSD"]
     s["exits"]["sl_value"] = 0      # SL is mandatory
@@ -76,3 +76,14 @@ def test_websocket_snapshot(client):
         msg = ws.receive_json()
         assert msg["type"] == "snapshot" and msg["data"]["broker"] == "sim"
         ws.send_text("ping")
+
+
+def test_case_sensitive_symbol_candles(repo, clock):
+    from dataclasses import replace
+    from app.connectors.simulated import DEFAULT_SYMBOLS, SimulatedBroker
+    b = SimulatedBroker(symbols={"XAUUSDm": replace(DEFAULT_SYMBOLS["XAUUSD"], name="XAUUSDm")}, seed=3, clock=clock,
+                        history_minutes=300)
+    b.connect()
+    app = create_app(AppConfig(autostart_engine=False, log_level="WARNING"), connector=b, repo=repo, clock=clock)
+    with TestClient(app) as c:
+        assert c.get("/api/market/XAUUSDm/candles?count=60").status_code == 200

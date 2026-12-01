@@ -71,8 +71,8 @@ class TradingSettings(BaseModel):
     def _symbols(cls, v: list[str]) -> list[str]:
         out = []
         for s in v:
-            s = s.strip().upper()
-            if s and s not in out:
+            s = s.strip()  # keep case: broker names like "XAUUSDm" are case-sensitive
+            if s and s.upper() not in [o.upper() for o in out]:
                 out.append(s)
         if not out:
             raise ValueError("at least one symbol is required")
@@ -141,8 +141,27 @@ class RiskSettings(BaseModel):
     min_margin_level_pct: float = Field(300, ge=0)
     min_reward_risk: float = Field(0.0, ge=0)          # 0 disables the TP:SL ratio check
 
-    def max_spread_for(self, symbol: str) -> float:
-        return self.spread_overrides.get(symbol.upper(), self.max_spread_points)
+    def max_spread_for(self, symbol: str, digits: int | None = None) -> float:
+        """Max spread in points for ``symbol``. Overrides match the base name, so "XAUUSD" also
+        applies to broker variants like "XAUUSDm" / "XAUUSD.pro". Limits are expressed for the
+        standard quote precision and rescaled when the broker quotes extra digits."""
+        name = symbol.upper()
+        overrides = {k.upper(): v for k, v in self.spread_overrides.items()}
+        key = name if name in overrides else max((k for k in overrides if k in name), key=len, default=None)
+        limit = overrides[key] if key else self.max_spread_points
+        if digits is not None:
+            limit *= 10 ** max(0, digits - standard_digits(key or name))
+        return limit
+
+
+def standard_digits(name: str) -> int:
+    """Usual quote precision: 5 for FX, 3 for JPY pairs, 2 for gold / crypto, 3 for silver."""
+    n = name.upper()
+    if "XAU" in n or "BTC" in n or "ETH" in n:
+        return 2
+    if "XAG" in n or "JPY" in n:
+        return 3
+    return 5
 
 
 class NewsWindow(BaseModel):

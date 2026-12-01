@@ -181,7 +181,7 @@ class MarketAnalyzer:
         ctx.spread_points = tick.spread_points if tick else float(df["spread"].iloc[-1])
         ctx.spread_atr_ratio = (ctx.spread_points * point) / ctx.atr if ctx.atr else 9.9
         self._news(ctx, df, now)
-        self._blockers(ctx, ctx.symbol)
+        self._blockers(ctx, ctx.symbol, spec.digits if spec else None)
         ctx.quality_score = self._quality(ctx)
         return ctx
 
@@ -201,7 +201,7 @@ class MarketAnalyzer:
         for w in f.news_blackouts:
             start = w.start.replace(tzinfo=w.start.tzinfo or timezone.utc).timestamp()
             end = w.end.replace(tzinfo=w.end.tzinfo or timezone.utc).timestamp()
-            if start <= now <= end and (not w.symbols or ctx.symbol in [s.upper() for s in w.symbols]):
+            if start <= now <= end and (not w.symbols or ctx.symbol.upper() in [s.upper() for s in w.symbols]):
                 ctx.news_risk, ctx.news_reason = True, f"News blackout: {w.label}"
                 return
         if f.news_volatility_filter and ctx.atr:
@@ -209,11 +209,11 @@ class MarketAnalyzer:
             if float(ranges.max()) > f.abnormal_range_atr * ctx.atr:
                 ctx.news_risk, ctx.news_reason = True, "Abnormal volatility spike (possible news)"
 
-    def _blockers(self, ctx: MarketContext, symbol: str) -> None:
+    def _blockers(self, ctx: MarketContext, symbol: str, digits: int | None = None) -> None:
         r, f = self.settings.risk, self.settings.filters
         if not ctx.market_open:
             ctx.blockers.append("Market closed")
-        max_spread = r.max_spread_for(symbol)
+        max_spread = r.max_spread_for(symbol, digits)
         if ctx.spread_points > max_spread:
             ctx.blockers.append(f"Spread {ctx.spread_points:.0f} > max {max_spread:.0f} pts")
         if ctx.spread_atr_ratio > r.max_spread_atr_ratio:

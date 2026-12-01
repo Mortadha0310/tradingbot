@@ -109,3 +109,19 @@ def test_state_persists(repo, setup):
     rm.record_close(-1)
     rm2 = RiskManager(s, repo)
     assert rm2.state.consecutive_losses == 1 and rm2.state.day == rm.state.day
+
+
+def test_spread_limit_matches_broker_variants():
+    from app.core.settings import RiskSettings
+    r = RiskSettings()
+    assert r.max_spread_for("XAUUSD", 2) == 60
+    assert r.max_spread_for("XAUUSDm", 2) == 60          # suffix variant uses the XAUUSD override
+    assert r.max_spread_for("XAUUSDm", 3) == 600         # broker quotes an extra digit
+    assert r.max_spread_for("EURUSDm", 5) == 40
+    assert r.max_spread_for("EURUSD.pro", 6) == 400
+
+
+def test_symbol_case_preserved():
+    s = BotSettings()
+    s.trading = type(s.trading)(symbols=["XAUUSDm", "xauusdm", "EURUSD.pro"])
+    assert s.trading.symbols == ["XAUUSDm", "EURUSD.pro"]

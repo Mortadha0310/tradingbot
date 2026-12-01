@@ -155,7 +155,7 @@ class Backtester:
                 bid = o[i] - (self.slip if sig.direction == "SELL" else 0)
                 tick = Tick(spec.name, bid, o[i] + spread + (self.slip if sig.direction == "BUY" else 0), t[i], pt)
                 plan = plan_trade(settings, spec, tick, sig.direction, balance, float(sig.context.get("atr") or 0))
-                if plan.valid and tick.spread_points <= r.max_spread_for(spec.name):
+                if plan.valid and tick.spread_points <= r.max_spread_for(spec.name, spec.digits):
                     pos = BtTrade(sig.direction, int(t[i]), plan.entry, plan.volume, plan.sl, plan.tp, plan.sl,
                                   sig.strategy_label, sig.confidence)
             pending_signal = None

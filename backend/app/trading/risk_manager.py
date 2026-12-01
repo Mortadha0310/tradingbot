@@ -151,7 +151,7 @@ class RiskManager:
             reasons.append(f"Max positions for {plan.symbol} reached ({t.max_positions_per_symbol})")
         if any(p.profit + p.swap < 0 for p in same):
             reasons.append("No averaging down: a losing position is open on this symbol")
-        max_spread = r.max_spread_for(plan.symbol)
+        max_spread = r.max_spread_for(plan.symbol, spec.digits)
         if tick.spread_points > max_spread:
             reasons.append(f"Spread {tick.spread_points:.0f} pts > max {max_spread:.0f}")
         if plan.volume > t.max_lot + 1e-9:

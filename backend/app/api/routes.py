@@ -184,7 +184,7 @@ def analysis(request: Request):
 def candles(symbol: str, request: Request, timeframe: Literal["M1", "M5", "M15", "M30", "H1"] = "M1",
             count: int = Query(300, ge=50, le=3000)):
     e = engine(request)
-    symbol = symbol.upper()
+    symbol = symbol.strip()  # MT5 names are case-sensitive (e.g. XAUUSDm)
     try:
         df = e.data.chart(symbol, timeframe, count)
     except (ConnectorError, KeyError) as exc:
@@ -211,7 +211,7 @@ def candles(symbol: str, request: Request, timeframe: Literal["M1", "M5", "M15",
 @router.get("/trades")
 def trades(request: Request, status: str | None = None, symbol: str | None = None,
            limit: int = Query(100, le=1000), offset: int = 0):
-    rows, total = engine(request).repo.trades(status, symbol.upper() if symbol else None, limit, offset)
+    rows, total = engine(request).repo.trades(status, symbol or None, limit, offset)
     return {"items": _clean(rows), "total": total}
 
 
@@ -257,7 +257,7 @@ def run_backtest(body: BacktestRequest, request: Request):
     e = engine(request)
     settings = (body.settings or e.settings).model_copy(deep=True)
     settings.trading.timeframe = body.timeframe
-    symbol = body.symbol.upper()
+    symbol = body.symbol.strip()
     try:
         spec = e.c.symbol_spec(symbol)
         raw = e.c.rates(symbol, body.timeframe, body.bars)
