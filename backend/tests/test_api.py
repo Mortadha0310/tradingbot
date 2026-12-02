@@ -87,3 +87,12 @@ def test_case_sensitive_symbol_candles(repo, clock):
     app = create_app(AppConfig(autostart_engine=False, log_level="WARNING"), connector=b, repo=repo, clock=clock)
     with TestClient(app) as c:
         assert c.get("/api/market/XAUUSDm/candles?count=60").status_code == 200
+
+
+def test_presets_endpoints(client):
+    names = [p["name"] for p in client.get("/api/settings/presets").json()]
+    assert names == ["prudent", "equilibre", "actif"]
+    r = client.post("/api/settings/preset", json={"name": "actif"}).json()
+    assert r["settings"]["strategy"]["min_confirmations"] == 1
+    assert client.post("/api/settings/preset", json={"name": "nope"}).status_code == 409
+    assert isinstance(client.get("/api/diagnostics").json(), dict)

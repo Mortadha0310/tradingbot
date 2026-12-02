@@ -61,6 +61,12 @@ export interface Snapshot {
   engine: { cycles: number; last_cycle_ms: number; last_error: string; started_at: number | null; symbols: string[];
             timeframe: string };
   warnings: string[];
+  diagnostics: Record<string, Diagnostic>;
+}
+
+export interface Diagnostic {
+  bars: number; traded: number; last: string;
+  reasons: { reason: string; count: number; pct: number }[];
 }
 
 export interface Trade {

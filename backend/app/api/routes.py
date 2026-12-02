@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from ..backtest.backtester import Backtester
 from ..connectors.base import ConnectorError
 from ..core.events import json_safe
-from ..core.settings import AccountMode, BotSettings, OperatingMode
+from ..core.settings import PRESETS, AccountMode, BotSettings, OperatingMode
 from ..strategies.library import STRATEGY_CLASSES
 from ..trading.engine import LIVE_CONFIRMATION_PHRASE, EngineError, TradingEngine
 
@@ -113,6 +113,27 @@ def get_settings(request: Request):
 @router.get("/settings/defaults")
 def default_settings():
     return BotSettings().model_dump(mode="json")
+
+
+@router.get("/settings/presets")
+def presets():
+    return [{"name": k, **v} for k, v in PRESETS.items()]
+
+
+class PresetRequest(BaseModel):
+    name: str
+
+
+@router.post("/settings/preset")
+def set_preset(body: PresetRequest, request: Request):
+    e = engine(request)
+    data = _run(e.apply_preset, body.name)
+    return {"settings": data, "warnings": e.settings.warnings()}
+
+
+@router.get("/diagnostics")
+def diagnostics(request: Request, bars: int = Query(120, ge=10, le=500)):
+    return engine(request).diagnostics(bars)
 
 
 @router.put("/settings")

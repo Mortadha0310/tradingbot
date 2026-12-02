@@ -91,6 +91,18 @@ If the API is not on `http://127.0.0.1:8000`, set `NEXT_PUBLIC_API_URL` before b
    positions. **Emergency** = stop + close all.
 6. Run on a demo account for an extended period before considering LIVE.
 
+## Trading profiles (Configuration → Trading profile)
+
+| Profile | Entry rule | Typical activity |
+|---|---|---|
+| Prudent | 2 strategies agree, confidence ≥ 60, all filters | few trades |
+| Équilibré | all 9 strategies vote, 2 agree, confidence ≥ 50 | several per hour |
+| Actif | 1 strategy with no opposition, confidence ≥ 40, all sessions, re-entry allowed | continuous |
+
+Profiles keep your symbols, lots, TP/SL, quick profit and risk limits. More trades is not more profit:
+each quick-profit win is small next to a stop loss, so costs weigh more as frequency rises — backtest each
+profile on your broker's history. **Market Analysis → Why no trade** shows what blocked entries on recent bars.
+
 ## Key settings explained
 
 | Setting | Meaning |

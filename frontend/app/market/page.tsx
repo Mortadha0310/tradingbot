@@ -37,6 +37,7 @@ export default function Market() {
   }, [symbol, tf, tradeEvents]);
 
   const a = snap?.analysis[symbol];
+  const diag = snap?.diagnostics?.[symbol];
   const ctx = a?.context;
   const ev = a?.evaluation;
   const digits = a?.digits ?? 5;
@@ -115,6 +116,25 @@ export default function Market() {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
+        <Panel title={`Why no trade · last ${diag?.bars ?? 0} bars`} className="lg:col-span-3"
+          right={diag && <Badge tone={diag.traded ? "long" : "brass"}>{diag.traded} trade{diag.traded === 1 ? "" : "s"} opened</Badge>}>
+          {diag?.reasons.length ? (
+            <div className="grid gap-x-8 gap-y-2.5 md:grid-cols-2 xl:grid-cols-3">
+              {diag.reasons.map((r) => (
+                <div key={r.reason}>
+                  <div className="mb-1 flex justify-between text-xs">
+                    <span className={r.reason === "Trade opened" ? "text-long-400" : "text-fog-300"}>{r.reason}</span>
+                    <span className="num text-fog-400">{r.pct.toFixed(0)}% · {r.count}</span>
+                  </div>
+                  <Meter value={r.pct} tone={r.reason === "Trade opened" ? "long" : "brass"} />
+                </div>
+              ))}
+            </div>
+          ) : <p className="text-xs text-fog-500">Collected while the engine runs: one entry per closed bar.</p>}
+          {diag?.last && <p className="mt-3 text-xs text-fog-500">Latest bar: <span className="text-fog-300">{diag.last}</span>.
+            Too selective? Configuration → Trading profile → Équilibré or Actif.</p>}
+        </Panel>
+
         <Panel title="Market context" right={ctx && (ctx.tradable ? <Badge tone="long">tradable</Badge> : <Badge tone="short">blocked</Badge>)}>
           {ctx ? (
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-[13px]">

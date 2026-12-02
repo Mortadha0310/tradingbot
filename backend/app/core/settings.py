@@ -206,3 +206,53 @@ class BotSettings(BaseModel):
         if not self.exits.tp_enabled and not self.exits.quick_profit_enabled and not self.exits.trailing_enabled:
             w.append("No profit-taking exit is enabled (TP, quick profit or trailing).")
         return w
+
+
+# ----------------------------------------------------------------------------- trading profiles
+PRESETS: dict[str, dict] = {
+    "prudent": {
+        "label": "Prudent",
+        "description": "Few, high-quality entries: 2 strategies must agree, confidence >= 60, all filters on.",
+    },
+    "equilibre": {
+        "label": "Équilibré",
+        "description": "More entries: all 9 strategies vote, 2 must agree, confidence >= 50, softer filters.",
+    },
+    "actif": {
+        "label": "Actif",
+        "description": "Continuous scalping: one strategy with no opposition is enough, confidence >= 40, "
+                       "all sessions, re-entry allowed. Risk limits stay active.",
+    },
+}
+
+
+def apply_preset(current: BotSettings, name: str) -> BotSettings:
+    """Return ``current`` with a trading profile applied. Symbols, lot sizing, TP/SL, quick profit and
+    account mode are kept; only entry selectivity, filters and activity limits change."""
+    if name not in PRESETS:
+        raise ValueError(f"unknown preset {name!r}; valid: {list(PRESETS)}")
+    s = current.model_copy(deep=True)
+    defaults = BotSettings()
+    st, f, r, t = s.strategy, s.filters, s.risk, s.trading
+    if name == "prudent":
+        st.mode, st.enabled = StrategyMode.CONFIRMATION, list(defaults.strategy.enabled)
+        st.min_confirmations, st.min_confidence = 2, 60
+        f.allowed_sessions = ["ASIA", "LONDON", "NEW_YORK"]
+        f.avoid_low_liquidity, f.news_volatility_filter, f.abnormal_range_atr = True, True, 3.5
+        r.max_spread_atr_ratio, r.max_consecutive_losses = 0.5, 5
+        t.allow_reentry_same_bar, t.max_trades_per_day = False, 50
+    elif name == "equilibre":
+        st.mode, st.enabled = StrategyMode.CONFIRMATION, list(STRATEGY_NAMES)
+        st.min_confirmations, st.min_confidence = 2, 50
+        f.allowed_sessions = ["ASIA", "LONDON", "NEW_YORK"]
+        f.avoid_low_liquidity, f.news_volatility_filter, f.abnormal_range_atr = False, True, 4.5
+        r.max_spread_atr_ratio, r.max_consecutive_losses = 0.7, 6
+        t.allow_reentry_same_bar, t.max_trades_per_day = False, 100
+    else:  # actif
+        st.mode, st.enabled = StrategyMode.CONFIRMATION, list(STRATEGY_NAMES)
+        st.min_confirmations, st.min_confidence = 1, 40
+        f.allowed_sessions = list(SESSIONS)
+        f.avoid_low_liquidity, f.news_volatility_filter, f.abnormal_range_atr = False, True, 6.0
+        r.max_spread_atr_ratio, r.max_consecutive_losses = 0.9, 8
+        t.allow_reentry_same_bar, t.max_trades_per_day = True, 300
+    return BotSettings.model_validate(s.model_dump())

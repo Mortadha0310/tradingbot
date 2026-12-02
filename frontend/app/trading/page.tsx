@@ -83,6 +83,9 @@ export default function Trading() {
                 <span>conf <span className="num text-fog-300">{a.evaluation?.confidence?.toFixed(0) ?? "—"}</span></span>
               </div>
               <Meter className="mt-1.5" value={a.evaluation?.confidence ?? 0} tone={a.context?.tradable ? "brass" : "short"} />
+              {snap?.diagnostics?.[a.symbol]?.last && snap.diagnostics[a.symbol].last !== "TRADED" && (
+                <div className="mt-2 truncate text-2xs text-fog-500" title={snap.diagnostics[a.symbol].last}>{snap.diagnostics[a.symbol].last}</div>
+              )}
             </div>
           );
         })}

@@ -32,6 +32,7 @@ export default function SettingsPage() {
   const [newSymbol, setNewSymbol] = useState("");
   const [saving, setSaving] = useState(false);
   const [liveOpen, setLiveOpen] = useState(false);
+  const [presets, setPresets] = useState<{ name: string; label: string; description: string }[]>([]);
   const [liveReq, setLiveReq] = useState<{ server_allows_live: boolean; backtests_run: number; bot_stopped: boolean; confirmation_phrase: string } | null>(null);
 
   const load = () => api.get<{ settings: BotSettings; warnings: string[] }>("/api/settings").then((r) => {
@@ -40,6 +41,7 @@ export default function SettingsPage() {
   useEffect(() => {
     load().catch(() => undefined);
     api.get<StrategyInfo[]>("/api/strategies").then(setStrategies).catch(() => undefined);
+    api.get<typeof presets>("/api/settings/presets").then(setPresets).catch(() => undefined);
     api.get<{ available: string[] }>("/api/symbols").then((r) => setAvailable(r.available)).catch(() => undefined);
   }, []);
   useEffect(() => { api.get<typeof liveReq>("/api/bot/live-requirements").then(setLiveReq).catch(() => undefined); }, [snap?.status, liveOpen]);
@@ -57,6 +59,16 @@ export default function SettingsPage() {
       notify("ok", "Configuration saved and applied");
     } catch (e) { notify("err", (e as Error).message); } finally { setSaving(false); }
   };
+  const applyPreset = async (name: string, label: string) => {
+    try {
+      const r = await api.post<{ settings: BotSettings; warnings: string[] }>("/api/settings/preset", { name });
+      setSaved(r.settings); setDraft(r.settings); setWarnings(r.warnings);
+      notify("ok", `Profile "${label}" applied`);
+    } catch (e) { notify("err", (e as Error).message); }
+  };
+  const activePreset = d.strategy.min_confirmations === 1 && d.strategy.min_confidence === 40 ? "actif"
+    : d.strategy.min_confirmations === 2 && d.strategy.min_confidence === 50 ? "equilibre"
+    : d.strategy.min_confirmations === 2 && d.strategy.min_confidence === 60 ? "prudent" : "";
   const addSymbol = (s: string) => {
     s = s.trim().toUpperCase();
     if (s && !d.trading.symbols.includes(s)) set(["trading", "symbols"])([...d.trading.symbols, s]);
@@ -74,6 +86,24 @@ export default function SettingsPage() {
           Load defaults
         </Button>
       </div>
+
+      <Panel title="Trading profile" right={<span className="text-xs text-fog-500">one click · keeps symbols, lots, TP/SL and risk limits</span>}>
+        <div className="grid gap-3 md:grid-cols-3">
+          {presets.map((p) => (
+            <button key={p.name} type="button" onClick={() => applyPreset(p.name, p.label)}
+              className={cx("rounded-[9px] border p-3.5 text-left transition-colors",
+                activePreset === p.name ? "border-brass-400 bg-brass-900/50" : "border-ink-700 bg-ink-900 hover:border-fog-600")}>
+              <div className="flex items-center justify-between">
+                <span className="text-[14px] font-semibold text-fog-100">{p.label}</span>
+                {activePreset === p.name && <Badge tone="brass">active</Badge>}
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-fog-400">{p.description}</p>
+            </button>
+          ))}
+        </div>
+        <p className="mt-3 text-xs text-fog-500">More trades is not more profit: each quick-profit win is small compared with a stop loss, so costs
+          weigh more as frequency rises. Backtest each profile before using it.</p>
+      </Panel>
 
       {!!warnings.length && (
         <div className="rounded-[10px] border border-brass-500/30 bg-brass-900/50 px-4 py-3 text-[13px] text-brass-300">

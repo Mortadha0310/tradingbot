@@ -18,13 +18,14 @@ import logging
 import threading
 import time
 from datetime import datetime, timezone
+from collections import Counter, OrderedDict
 from enum import Enum
 
 from ..analysis.market_analyzer import MarketAnalyzer
 from ..config import AppConfig
 from ..connectors.base import AccountState, BrokerConnector, BrokerPosition, ConnectorError, SymbolSpec
 from ..core.events import ActivityLogger, EventBus
-from ..core.settings import AccountMode, BotSettings, OperatingMode
+from ..core.settings import AccountMode, BotSettings, OperatingMode, apply_preset
 from ..market.data_engine import MarketDataEngine
 from ..signals.generator import Signal, SignalGenerator
 from .execution import OrderExecutor, new_client_id
@@ -52,6 +53,28 @@ def find_broker_symbol(name: str, available: list[str]) -> str | None:
     for alias in SYMBOL_ALIASES.get(name, []):
         candidates += [s for u, s in upper.items() if u == alias or u.startswith(alias)]
     return min(candidates, key=len) if candidates else None
+
+
+_CATEGORIES = [
+    ("TRADED", "Trade opened"), ("No strategy consensus", "No strategy agreement"),
+    ("Confidence", "Confidence below minimum"), ("Spread is", "Spread too wide vs volatility (ATR)"),
+    ("Spread", "Spread above limit"), ("Session", "Session not allowed"), ("Market closed", "Market closed"),
+    ("Low liquidity", "Low liquidity"), ("Abnormal volatility", "Volatility spike (news filter)"),
+    ("Extreme volatility", "Extreme volatility"), ("News blackout", "News blackout window"),
+    ("Not enough history", "Not enough history"), ("Trading suspended", "Risk limits suspended trading"),
+    ("Max simultaneous", "Max open positions reached"), ("Max positions for", "Position already open on symbol"),
+    ("averaging down", "Losing position open (no averaging)"), ("Max trades per day", "Max trades per day"),
+    ("margin", "Margin"), ("Bot ", "Bot not running"), ("Already traded", "Already traded this bar"),
+    ("risk", "Risk per trade / daily budget"), ("DEMO mode", "DEMO mode with real account"),
+]
+
+
+def categorize(reason: str) -> str:
+    low = reason.lower()
+    for key, label in _CATEGORIES:
+        if key.lower() in low:
+            return label
+    return reason[:60]
 
 
 class BotStatus(str, Enum):
@@ -96,6 +119,7 @@ class TradingEngine:
         self._handled_signal: dict[str, tuple] = {}
         self._broker_positions: list[BrokerPosition] = []
         self._bar_cache: dict[str, tuple] = {}     # per-bar analysis + strategy votes
+        self._outcomes: dict[str, OrderedDict] = {}  # symbol -> {bar_time: why no trade / TRADED}
         self._settings_version = 0
         self._specs: dict[str, SymbolSpec] = {}
         self._lock = threading.RLock()
@@ -327,12 +351,17 @@ class TradingEngine:
                                      "macd_hist", "bb_upper", "bb_mid", "bb_lower", "atr", "adx", "vwap")},
         }
         sig = ev.signal
-        if sig is None or self.status != BotStatus.RUNNING:
+        if sig is None:
+            self._note(sym, bar_time, ev.rejected_reason or "No strategy consensus")
+            return
+        if self.status != BotStatus.RUNNING:
+            self._note(sym, bar_time, f"Bot {self.status.value}")
             return
         key = (sig.bar_time, sig.direction)
         if self._handled_signal.get(sym) == key:
             return
         if not self.settings.trading.allow_reentry_same_bar and self.last_trade_bar.get(sym) == sig.bar_time:
+            self._note(sym, bar_time, "Already traded this bar")
             return
         cooldown = self.settings.trading.cooldown_after_close_s
         if cooldown and now - self.last_close_time.get(sym, 0) < cooldown:
@@ -341,12 +370,14 @@ class TradingEngine:
             return
         reasons, plan = self._pre_trade(sig, spec, tick)
         if reasons:
+            self._note(sym, bar_time, reasons[0])
             if self._rejection_logged.get(sym) != (key, reasons[0]):
                 self._rejection_logged[sym] = (key, reasons[0])
                 self.repo.save_signal(sig.to_dict(), "REJECTED", "; ".join(reasons))
                 self.log.info("signal", f"{sig.direction} {sym} conf {sig.confidence:.0f} rejected: {reasons[0]}")
             return
         self._handled_signal[sym] = key
+        self._note(sym, bar_time, "TRADED", final=True)
         if self.settings.operating_mode == OperatingMode.FULL_AUTO:
             self._execute(sig, plan, spec)
         else:
@@ -356,6 +387,29 @@ class TradingEngine:
             self.log.info("signal", f"Approval required: {sig.direction} {sym} conf {sig.confidence:.0f} "
                                     f"({sig.strategy_label})", signal_id=sig.id)
             self.bus.publish("approval_required", self.pending[sig.id])
+
+    def _note(self, sym: str, bar_time: int, reason: str, final: bool = False) -> None:
+        """Remember why the latest evaluation of this bar did not trade (for the dashboard)."""
+        hist = self._outcomes.setdefault(sym, OrderedDict())
+        if hist.get(bar_time) == "TRADED" and not final:
+            return
+        hist[bar_time] = reason
+        hist.move_to_end(bar_time)
+        while len(hist) > 500:
+            hist.popitem(last=False)
+
+    def diagnostics(self, bars: int = 120) -> dict:
+        """Share of the last ``bars`` closed bars per outcome, grouped by cause."""
+        out = {}
+        for sym, hist in self._outcomes.items():
+            recent = list(hist.values())[-bars:]
+            counts = Counter(categorize(r) for r in recent)
+            total = len(recent) or 1
+            out[sym] = {"bars": len(recent), "traded": counts.get("Trade opened", 0),
+                        "reasons": [{"reason": k, "count": v, "pct": round(v / total * 100, 1)}
+                                    for k, v in counts.most_common()],
+                        "last": recent[-1] if recent else ""}
+        return out
 
     def _pre_trade(self, sig: Signal, spec: SymbolSpec, tick):
         acc = self.account
@@ -465,6 +519,7 @@ class TradingEngine:
                        "last_error": self.last_error, "started_at": self.started_at,
                        "symbols": self.settings.trading.symbols, "timeframe": self.settings.trading.timeframe},
             "warnings": self.settings.warnings(),
+            "diagnostics": self.diagnostics(),
         }
 
     def _publish(self) -> None:
@@ -592,6 +647,16 @@ class TradingEngine:
             self.positions.account_mode = mode.value
             self.log.warning("control", f"Account mode set to {mode.value}")
             return {"account_mode": mode.value}
+
+    def apply_preset(self, name: str) -> dict:
+        with self._lock:
+            try:
+                new = apply_preset(self.settings, name)
+            except ValueError as exc:
+                raise EngineError(str(exc)) from exc
+            self._apply_settings(new)
+            self.log.info("config", f"Trading profile '{name}' applied")
+            return self.settings.model_dump(mode="json")
 
     def update_settings(self, new: BotSettings) -> dict:
         with self._lock:

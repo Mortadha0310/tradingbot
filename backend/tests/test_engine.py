@@ -216,3 +216,34 @@ def test_engine_maps_suffixed_symbols(repo, clock):
     e = TradingEngine(b, repo, AppConfig(autostart_engine=False), clock=clock)
     e.cycle()
     assert e.settings.trading.symbols == ["EURUSDm", "XAUUSDm"]
+
+
+def test_presets_change_selectivity_only(broker, repo, clock):
+    from app.core.settings import apply_preset
+    base = BotSettings()
+    base.trading.symbols = ["XAUUSD"]
+    base.trading.lot_size = 0.05
+    actif = apply_preset(base, "actif")
+    assert actif.strategy.min_confirmations == 1 and actif.strategy.min_confidence == 40
+    assert actif.trading.symbols == ["XAUUSD"] and actif.trading.lot_size == 0.05   # kept
+    assert actif.risk.max_daily_loss == base.risk.max_daily_loss                  # risk limits kept
+    prudent = apply_preset(actif, "prudent")
+    assert prudent.strategy.min_confirmations == 2 and not prudent.trading.allow_reentry_same_bar
+    e = make_engine(broker, repo, clock)
+    e.apply_preset("equilibre")
+    assert e.settings.strategy.min_confidence == 50
+    with pytest.raises(EngineError):
+        e.apply_preset("yolo")
+
+
+def test_actif_profile_trades_more_and_diagnostics(broker, repo, clock):
+    e = make_engine(broker, repo, clock)
+    e.apply_preset("actif")
+    e.start()
+    run(e, clock, 3600, step=2)
+    diag = e.diagnostics()
+    assert set(diag) == {"EURUSD", "XAUUSD"}
+    for d in diag.values():
+        assert d["bars"] > 0 and abs(sum(r["pct"] for r in d["reasons"]) - 100) < 1
+    assert sum(d["traded"] for d in diag.values()) >= 1
+    assert "diagnostics" in e.snapshot()
